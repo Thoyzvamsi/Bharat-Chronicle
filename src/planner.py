@@ -1,7 +1,7 @@
 # Planner Agent
 from pydantic import BaseModel ,ValidationError
 from typing import Literal
-from utils import extract_json
+from src.utils import extract_json
 
 class Subsection(BaseModel):
     id: str

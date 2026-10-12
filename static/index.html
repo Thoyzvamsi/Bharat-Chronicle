@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BharatChronicle</title>
+<style>
+  :root { --bg:#fbfaf7; --text:#1d1d1b; --muted:#6b6b66; --line:#dcd9d0; --accent:#1f4e79; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#171717; --text:#ececea; --muted:#9a9a94; --line:#333; --accent:#7fb2e0; }
+  }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font:17px/1.65 Georgia, "Times New Roman", serif; }
+  main { max-width:680px; margin:0 auto; padding:32px 20px 80px; }
+  h1 { font-size:1.5rem; margin:0 0 20px; }
+  .row { display:flex; gap:8px; }
+  input { flex:1; padding:10px 12px; font:inherit; color:inherit;
+          background:transparent; border:1px solid var(--line); border-radius:6px; }
+  button { padding:10px 18px; font:inherit; color:#fff; background:var(--accent);
+           border:0; border-radius:6px; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:wait; }
+  input:focus-visible, button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  #status { color:var(--muted); margin:16px 0 0; }
+  #status.error { color:#b3261e; }
+  section { border-top:1px solid var(--line); margin-top:28px; padding-top:4px; }
+  section h2 { font-size:1.15rem; margin:14px 0 6px; }
+  section p { margin:0; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Which community's history do you want to know about?</h1>
+
+  <div class="row">
+    <input id="q" placeholder="Type here" autocomplete="off">
+    <button id="go" onclick="send()">Get history</button>
+  </div>
+
+  <p id="status" role="status"></p>
+  <div id="out"></div>
+</main>
+
+<script>
+const q = document.getElementById("q");
+const go = document.getElementById("go");
+const status = document.getElementById("status");
+const out = document.getElementById("out");
+
+q.addEventListener("keydown", e => { if (e.key === "Enter") send(); });
+
+function showError(msg) {
+  status.className = "error";
+  status.textContent = msg;
+}
+
+async function send() {
+  const question = q.value.trim();
+  if (!question) { showError("Type a community name first."); return; }
+
+  go.disabled = true;
+  status.className = "";
+  status.textContent = "Researching. This can take a minute...";
+  out.innerHTML = "";
+
+  try {
+    const res = await fetch("/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question })
+    });
+    if (!res.ok) throw new Error("Server returned " + res.status + ". Check the terminal for the error.");
+
+    const data = await res.json();
+    status.textContent = "";
+
+    // Expected shape: { answer: [ {id, title, content}, ... ] }
+    if (!Array.isArray(data.answer)) {
+      const pre = document.createElement("pre");
+      pre.textContent = JSON.stringify(data, null, 2);
+      out.append(pre);
+      return;
+    }
+
+    for (const s of data.answer) {
+      const box = document.createElement("section");
+      const h = document.createElement("h2");
+      h.textContent = (s.id ? s.id + "  " : "") + (s.title || "");
+      const p = document.createElement("p");
+      p.textContent = s.content || "";   // textContent on purpose: never insert LLM text as HTML
+      box.append(h, p);
+      out.append(box);
+    }
+  } catch (e) {
+    showError(e.message || "Something went wrong.");
+  } finally {
+    go.disabled = false;
+  }
+}
+</script>
+</body>
+</html>

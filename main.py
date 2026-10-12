@@ -1,11 +1,18 @@
 import os,asyncio
 from sarvamai import SarvamAI,AsyncSarvamAI
 from dotenv import load_dotenv
-from planner import PlannerAgent
-from writer import Writer
-from fact_checker import FactChecker
+from src.planner import PlannerAgent
+from src.writer import Writer
+from src.fact_checker import FactChecker
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
 load_dotenv()
 api_key = os.getenv("SARVAM_API_KEY")
+
+class Ask(BaseModel):
+    question: str
 
 FOOTER = """
 ---
@@ -110,12 +117,19 @@ fact_checker = FactChecker(
     fact_checker_prompt = fact_checker_prompt
 )
 
-community = "Padma Velama"
+app = FastAPI()
+async def processing(community):
+    planned_outline_json = plan.planner(community=community)
+    raw_result = await writer.write_all_sections(
+        planned_outline_json.model_dump() ,
+        community=community
+    )
+    result = fact_checker.fact_check_all(raw_result ,community=community)
+    return result
 
-planned_outline_json = plan.planner(community=community)
-raw_result = asyncio.run(writer.write_all_sections(planned_outline_json.model_dump() ,community=community))
-result = fact_checker.fact_check_all(raw_result ,community=community)
+@app.post("/ask")
+async def ask(body: Ask):
+    result = await processing(body.question)
+    return {"answer": result}
 
-for r in result:
-    print(f"\n-> {r.title}\n\t{r.content}\n")
-print(FOOTER)
+app.mount("/", StaticFiles(directory="static", html=True))
