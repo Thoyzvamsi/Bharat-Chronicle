@@ -97,6 +97,9 @@ The early version was built and tested inside a Jupyter notebook, which made it 
 **7. The subject matter needed careful, neutral writing**
 Since this tool can be used to write about caste communities — a genuinely sensitive subject in India — there was a real risk of it sounding like a one-sided "pride" piece instead of a fair historical account. Fixed by rewriting both the Planner's and Writer's instructions to require a neutral, academic tone: no celebratory language, no claiming any community is superior to another, individual people's actions are never turned into "traits of the whole group," and anything politically or socially disputed (caste rank, modern classification debates) is written as a reported claim or a fair account of different views — never stated as settled fact.
 
+**8. Hallucinations (model is making shit up)**
+I said a simple "Hello" to test if it's says hello back , but it tryed to make all the shit up like just like it gave the answers 
+
 ---
 
 ## Disclaimer

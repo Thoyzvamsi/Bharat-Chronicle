@@ -1,6 +1,6 @@
 from ddgs import DDGS
 from ddgs.exceptions import DDGSException
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 from src.utils import extract_json
 from src.writer import SectionResult
 import time
