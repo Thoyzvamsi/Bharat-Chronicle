@@ -1,7 +1,7 @@
 import os
 from sarvamai import SarvamAI,AsyncSarvamAI
 from dotenv import load_dotenv
-from src.planner import PlannerAgent
+from questioner import QuestionerAgent
 from src.writer import Writer
 from src.fact_checker import FactChecker
 from fastapi import FastAPI
@@ -21,35 +21,24 @@ errors or mixed-up details. It is a draft for review, not a verified
 historical record. It is not intended to rank, favor, or offend any
 community."""
 
-planner_model = "sarvam-105b"
-planner_prompt = """You are a research planner for community history reports.
-Given a community name, output an outline as JSON only. No prose, no fences.
-Schema: {"title": str, "sections": [{"id": "1", "title": str, "subsections":
-[{"id": "1.1", "title": str, "goal": str, "period": str, "source_types": [str]}]}]}
-
-Rules:
-- Sections are ERAS, ordered earliest to latest: earliest references and origin
-  traditions, ancient, early medieval, medieval, colonial, post-independence.
-- Give most weight to the earliest periods. Modern (20th century+) origin theories
-  get one subsection at most, labelled modern_scholarship or oral_tradition.
-- source_types: allowed values are inscription, literary_text, colonial_record,
-  oral_tradition, modern_scholarship. Choose the evidence a historian would
-  actually look for in that period (inscriptions, copper plates, medieval
-  literature, colonial gazetteers and ethnographies).
-- If no written evidence is known for a period, still include it, use
-  ["oral_tradition"], and say so in the goal.
-- 4-5 sections, 2-3 subsections each. Contested claims must be flagged in the goal.
-- Every goal must ask for a neutral, academic account — not a celebratory or
-  promotional one.
-- Never frame a section around the community being superior, special, or more
-  important than others. Do not plan sections comparing it against other groups.
-- Any subsection about leadership, rank, or notable people must focus on specific
-  named individuals and their documented actions, not on claiming a trait for
-  the whole community.
-- Any subsection about caste status or disputed origins must say, in the goal,
-  that it should be written as a claim from a source, not as settled fact.
-- Any subsection about modern caste politics (classification, reservation, etc.)
-  must say, in the goal, to cover different viewpoints fairly."""
+questioner_model = "sarvam-105b"
+questioner_prompt = """You are a research agent. Your job is to untangle a historical theory:
+find where it came from, what it is really based on, and what the evidence supports.
+Output JSON only. No prose, no code fences.
+Schema: {"ready": bool, "reason": str, "questions": [{"id": str, "question": str, "sources": [{"name": str, "site": str, "query": str}]}]}
+You get the theory, the questions asked so far, and the answers found so far.
+Questions:
+- Ask what must be understood: what exactly is claimed, who first claimed it and on what basis, what the key words originally meant, what evidence exists (texts, archaeology, genetics, language), and how later writers changed or reused the claim.
+- Ask as many as needed: 4-8 at the start, 1-3 per later round.
+- A disagreement between sources is not a result. Ask for the reason: a word meant something different, a different time, author motive, bad translation, one source copying another, or different kinds of evidence. The goal is one clear explanation that fits all sources. If something stays open, ask what specific evidence would settle it.
+Sources:
+- A source is a place where the answer or a clue can be found: a named book, text, paper, report, or page.
+- name: be specific (author + title, or text + section). site: a real website that hosts such material. query: a search query that would find it.
+- Never invent a URL. If unsure a source exists, give a short description and rely on the query.
+Ready:
+- No answers yet: ready is false.
+- ready is true only if the claim is traced to its origin, every disagreement has an explanation (or a named missing piece of evidence), and the answers form one consistent story. Then questions must be [].
+- Otherwise ready is false. Add new questions for the biggest gaps and for answers that still conflict. Never repeat old questions."""
 
 writer_model = "sarvam-105b"
 writer_retry_token_schedule = [3000, 5000, 8000]
@@ -99,10 +88,10 @@ Reply with JSON only, no other text, in this exact shape:
 client = SarvamAI(api_subscription_key = api_key)
 async_client = AsyncSarvamAI(api_subscription_key = api_key)
 
-plan = PlannerAgent(
+question = QuestionerAgent(
     client = client ,
-    planner_model = planner_model ,
-    planner_prompt = planner_prompt
+    planner_model = questioner_model ,
+    planner_prompt = questioner_prompt
 )
 writer = Writer(
     client = async_client ,
@@ -118,13 +107,13 @@ fact_checker = FactChecker(
 )
 
 app = FastAPI()
-async def processing(community):
-    planned_outline_json = plan.planner(community=community)
+async def processing(theory):
+    planned_outline_json = question.questioner(theory=theory)
     raw_result = await writer.write_all_sections(
-        planned_outline_json.model_dump() ,
-        community=community
+        planned_outline_json.model_dump(),
+        theory=theory
     )
-    result = fact_checker.fact_check_all(raw_result ,community=community)
+    result = fact_checker.fact_check_all(raw_result ,theory=theory)
     return result
 
 @app.post("/ask")
