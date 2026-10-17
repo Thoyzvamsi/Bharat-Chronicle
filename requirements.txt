@@ -1,7 +1,9 @@
 sarvamai
-python-dotenv
-pydantic
-ipykernel
-ddgs
 fastapi
 uvicorn
+pydantic>=2
+httpx
+trafilatura
+lxml_html_clean
+pymupdf
+python-dotenv

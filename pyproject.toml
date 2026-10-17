@@ -1,8 +1,6 @@
 [project]
 
-name = "BharatChronicle"
-version = "0.0.1"
+name = "Bharat-Chronicle"
+version = "v1.0.0"
 requries-python = ">=3.10"
 dependancies = ["sarvamai","python-dotenv","pydantic","ddgs"]
-current_status = """We are currently changing the entire project structure 
-                from community researcher to researching Specfic historic theories"""

@@ -1,57 +1,121 @@
 # BharatChronicle
 
-An AI agent that writes a structured, sourced history report for any community — built on the Sarvam AI API, as a learning project and portfolio piece.
+A research agent that takes a historical theory (example used in development: **Aryan Invasion theory**), finds the real evidence behind it, explains why the sources disagree, and gives one clear conclusion. If the evidence cannot settle the question, it says exactly which evidence is missing instead of pretending to be sure.
 
-You give it a community name. It plans out the report, writes every section, checks the writing against real sources, and gives you back a full report broken into eras — ancient, medieval, colonial, modern — each one backed by the kind of evidence a historian would actually look for.
+Built on the Sarvam AI API, as a learning project and portfolio piece.
+
+> **Status:** redesign in progress. Version 1 (a community history writer) is built. The new design below is being built step by step. See the [Build plan](#build-plan).
+
+---
+
+## Why the project changed
+
+The better problem: old theories are a tangle. Some claims are copied from older writers, some words changed meaning over time, and some sources look like they disagree. A list of "contradictions" does not help anyone. Most disagreements have a reason (a word meant something else, a different time period, the author had a motive, a bad translation, one source copied another). The agent's job is to find that reason.
 
 ---
 
 ## What it does
 
-1. You type in a community name (example used throughout development: **Padma Velama**).
-2. The agent plans an outline: 4-5 sections (one per historical era), each with 2-3 smaller topics.
-3. Each small topic gets written by the agent, in parallel, as its own short, focused piece of text.
-4. A final agent searches the web and checks every section against what it finds — fixing anything that's wrong or mixed up.
-5. You get back a full report, section by section.
+1. You give it a theory name.
+2. The **Planner** writes research questions. The questions ask: what exactly is claimed, who first said it and on what basis, what the key words originally meant, what evidence exists (texts, archaeology, genetics, language), and how later writers changed the claim.
+3. Each question comes with **sources**: a named book, text, or page, the website where it can be found, and a search query to find it.
+4. The **Searcher** downloads those pages. The **Reader** pulls out facts, each with an exact quote.
+5. The **Quote Checker** deletes any fact whose quote is not really on the page.
+6. The **Untangler** takes facts that disagree and explains why they disagree.
+7. The Planner looks at what we have. Either it is ready to conclude, or it adds new questions and the loop runs again (with a hard limit on rounds and cost).
+8. The **Writer** writes the final report using only the checked facts.
 
 ---
 
 ## How it works
 
 ```
-Planner Agent → outline (JSON): eras, topics, time periods, what kind of
-                evidence to use for each
-      ↓
-Writer Agents → one small piece of writing per topic, all running at the
-                same time (not one after another)
-      ↓
-Fact Checker  → searches the web once for the whole report, compares every
-                section against what it finds, fixes mistakes directly
+Theory
+  ↓
+1. Planner       → makes questions (and sources for each)
+2. Searcher      → runs the source queries, downloads pages
+3. Reader        → pulls out facts, each with an exact quote
+4. Evidence table (SQLite) → every fact + quote + URL
+5. Quote Checker → is the quote really on that page? If not, delete it
+6. Untangler     → finds facts that disagree, explains why
+7. Planner again → done, or new questions (go back to step 2)
+8. Writer        → final report, only from the evidence table
 ```
 
-**Planner Agent** (`planner.py`)
-Takes just a community name. Asks the model to return a JSON outline — never plain writing — with a fixed shape: a list of sections (eras), each with a list of topics. Every topic also says which time period it covers and what kind of evidence should be used for it (inscriptions, old texts, colonial records, oral tradition, or modern research). This shape is checked with Pydantic, so if the model returns something broken, it's caught immediately instead of breaking something later in the pipeline.
+**Why an evidence table and not plain text answers:** the model cannot invent a fact if every fact needs a real quote from a real page. It also keeps the loop short, because we pass facts around instead of whole pages.
 
-**Writer Agent** (`writer.py`)
-Takes one small topic at a time — title, what to cover, time period, allowed evidence types — and writes about 200-300 words on just that. Every topic is written by its own separate call to the model, and all of them run **at the same time** instead of one after another (more on why below). Each one also has a few retries, giving it more room to answer if it runs out of space the first time.
+### Evidence table
 
-**Fact Checker** (`fact_checker.py`)
-Once every section is written, this agent searches the web one time for general information about the community, then hands the model the whole report plus what it found online, and asks it to fix anything that's wrong — especially cases where the writing describes a different (but similarly named) community by mistake.
+Old texts like the Rigveda have no known author and no exact year. So the table separates the page we actually read (always has a source) from the old text it talks about (may have no author, and its date is itself disputed).
 
-**Shared pieces** (`utils.py`)
-Small helper used by every agent that returns JSON — pulls the JSON out of the model's reply and turns it into a proper Python object.
+```python
+class Fact(BaseModel):
+    claim: str
+    quote: str                         # exact words from the page
+    url: str
+    read_in: str                       # page we read, e.g. "Griffith translation"
+    old_text: str | None = None        # e.g. "Rigveda 10.90"
+    old_text_date: str | None = None   # e.g. "c. 1500-1000 BCE (disputed)"
+    kind: str                          # inscription, literary_text, colonial_record,
+                                       # oral_tradition, modern_scholarship
+    question_id: str
+    copied_from: str | None = None     # many old writers just repeated each other
+```
+
+`copied_from` matters: ten writers repeating one older writer are one piece of evidence, not ten.
+
+### When does the loop stop?
+
+The Planner says "ready" only if all three are true:
+
+- The claim is traced back to where it first came from.
+- Every disagreement has an explanation, or a named piece of missing evidence.
+- The answers form one consistent story.
+
+Otherwise it adds 1-3 new questions for the biggest gaps. It never repeats an old question. The code also stops after a fixed number of rounds and a fixed search budget.
+
+---
+
+## Finding information for free
+
+This is the main part of the project, so it must not depend on a limited resource. Order of use:
+
+1. **archive.org search API** for old books, gazetteers, and reports. Free, no key.
+2. **Wikisource API** for old texts and translations. Free, no key.
+3. **A general search tool** for everything else: Tavily's free tier (about 1,000 credits a month at the time of writing, check their pricing page) or `ddgs` (free, but can be rate-limited).
+
+Notes:
+
+- Brave's free tier was removed in February 2026, and Google's Custom Search API is closed to new users, so neither is used.
+- Cache every downloaded page **and** every search result by query, so repeat runs cost nothing.
+- Keep a counter that stops the loop before the monthly search limit is reached.
+- Paywalled sites (like JSTOR) return nothing. Skip them.
+- If a source cannot be fetched, mark it "not found" and try the next one. A missing source is **not** evidence for or against the theory.
+- Each page is cut into pieces, the best pieces for the question are picked (BM25), and only those go to the Reader.
+
+---
+
+## Writing rules
+
+The subject is sensitive, so the tone must be neutral and academic:
+
+- No celebratory language. No claiming any group is superior.
+- One person's actions are never turned into "traits of the whole group".
+- Disputed claims are written as reported claims, with who said it.
+- The agent does not pick a side because a conclusion is wanted. If the evidence does not settle it, the report says so and names what is missing.
 
 ---
 
 ## Setup
 
 ```bash
-python -m pip install -r requirements.txt 
+python -m pip install -r requirements.txt
 ```
 
 Create a `.env` file in the project folder:
 ```
 SARVAM_API_KEY=your_key_here
+TAVILY_API_KEY=your_key_here   # optional, for the general search fallback
 ```
 
 Run it:
@@ -63,10 +127,14 @@ python src/main.py
 ```
 BharatChronicle/
 ├── src/
-│   ├── main.py         # wires everything together, holds the prompts
-│   ├── planner.py       # Planner Agent
-│   ├── writer.py         # Writer Agent
-│   ├── fact_checker.py   # Fact Checker Agent
+│   ├── main.py           # wires everything together, holds the prompts
+│   ├── planner.py        # Planner (questions + ready/not ready)
+│   ├── searcher.py       # planned: archive.org, Wikisource, general search, cache
+│   ├── reader.py         # planned: pulls facts + quotes out of pages
+│   ├── evidence.py       # planned: SQLite table + quote checker
+│   ├── untangler.py      # planned: explains disagreements
+│   ├── writer.py         # Writer (being changed to use only the evidence table)
+│   ├── fact_checker.py   # version 1 only, replaced by the quote checker
 │   └── utils.py          # shared JSON-parsing helper
 ├── .env
 └── README.md
@@ -74,48 +142,63 @@ BharatChronicle/
 
 ---
 
-## Problems faced while building this, and how each was fixed
+## Build plan
 
-**1. The model's answers kept getting cut off**
-By default, the API only gives the model a small amount of room to answer in. For a history section with real depth, that wasn't enough — answers were coming back cut off halfway. Fixed by explicitly setting a bigger `max_tokens` limit on every call instead of relying on the default.
-
-**2. One slow API call was blocking everything else**
-Early on, the whole program would just sit and wait on one single call to Sarvam before doing anything else — meaning a report with several sections took far longer than it needed to, one section at a time. Fixed by breaking the big task into small, independent sub-tasks (one Writer call per topic) and running them **at the same time** using Python's `asyncio`, instead of one after another. A limit (a "semaphore") caps how many run at once, so it doesn't overload the API.
-
-**3. The outlines were too shallow**
-The first version of the Planner only thought about recent history. Fixed by rewriting its instructions to explicitly ask for every era from ancient times to the present, and to name what kind of real evidence (inscriptions, old texts, colonial records, oral tradition, modern research) should back each section — instead of just asking for "history" in general.
-
-**4. Reasoning eats into the same token budget as the answer**
-The model can "think" before answering, and that thinking uses up the same token budget as the actual answer — so a high amount of thinking could use up the whole budget before any real answer was written. Fixed two ways: turning reasoning off for straightforward tasks (`reasoning_effort=None`), and for the Writer, using a growing list of token budgets across retries (`[3000, 5000, 8000]`) — so if a topic needs more room, it gets more room on the next try instead of failing outright.
-
-**5. The model stated wrong facts confidently**
-The most serious issue: the model would sometimes write about the wrong community entirely — in testing, it mixed up "Padma Velama" with the separate, similarly-named "Koppula Velama." This is a known weakness of language models — they're recalling bits of training data, not looking anything up, so similar names can blend together. Fixed by building the **Fact Checker**: it searches the web for real information first, then checks the written report against that real information and fixes anything that doesn't match, instead of trusting the model's memory alone.
-
-**6. Code written in a notebook had hidden bugs**
-The early version was built and tested inside a Jupyter notebook, which made it easy to run cells out of order, leave stale code running, or copy-paste a mistake (wrong variable name, arguments passed in the wrong order, a typo in a method name) without noticing right away. Moving the code into proper `.py` files and testing it for real surfaced several of these bugs, which were then fixed one by one.
-
-**7. The subject matter needed careful, neutral writing**
-Since this tool can be used to write about caste communities — a genuinely sensitive subject in India — there was a real risk of it sounding like a one-sided "pride" piece instead of a fair historical account. Fixed by rewriting both the Planner's and Writer's instructions to require a neutral, academic tone: no celebratory language, no claiming any community is superior to another, individual people's actions are never turned into "traits of the whole group," and anything politically or socially disputed (caste rank, modern classification debates) is written as a reported claim or a fair account of different views — never stated as settled fact.
-
-**8. Hallucinations (model is making shit up)**
-I said a simple "Hello" to test if it's says hello back , but it tryed to make all the shit up like just like it gave the answers 
+- [ ] **Step 1:** one question → search → download page → extract facts with quotes (no loop)
+- [ ] **Step 2:** save facts to SQLite and add the quote checker
+- [ ] **Step 3:** add the Planner loop with a round limit and a cost limit
+- [ ] **Step 4:** add the Untangler (the hard part, test it alone first)
+- [ ] **Step 5:** Writer, then test on 3 theories where experts already know the answer and check if the agent matches
 
 ---
 
-## Disclaimer
-This tool uses AI to write historical content, and AI can make mistakes —
-including stating things confidently that aren't true. Treat every report as
-a draft to be checked, not a finished source. This project is not meant to
-favor or offend any community. See [DISCLAIMER.md](DISCLAIMER.md).
+## Problems faced while building, and how each was fixed
+
+**1. The model's answers kept getting cut off**
+The API gives the model a small amount of room to answer by default. For a section with real depth, answers came back cut off halfway. Fixed by setting a bigger `max_tokens` on every call.
+
+**2. One slow API call was blocking everything else**
+The program waited on one call before doing anything else. Fixed by splitting the work into small independent tasks and running them at the same time with `asyncio`. A semaphore limits how many run at once.
+
+**3. The outlines were too shallow**
+The first Planner only thought about recent history. Fixed by rewriting its instructions to cover every period and to name what kind of real evidence should back each part.
+
+**4. Reasoning eats into the same token budget as the answer**
+The model's "thinking" uses the same budget as the answer, so it could use everything before writing anything. Fixed by turning reasoning off for simple tasks and by retrying with a growing budget (`[3000, 5000, 8000]`).
+
+**5. The model stated wrong facts confidently**
+It wrote about the wrong community because similar names blend together in its memory. Version 1 fixed this with a web-search Fact Checker. The new design goes further: every fact needs an exact quote from a real page, and the quote is checked by code.
+
+**6. Code written in a notebook had hidden bugs**
+Running cells out of order and copy-paste mistakes hid bugs. Moving to proper `.py` files exposed and fixed them.
+
+**7. The subject matter needed careful, neutral writing**
+See [Writing rules](#writing-rules).
+
+**8. Hallucinations on nonsense input (still open)**
+When I typed a simple "Hello", the model tried to write a whole report anyway. The agent needs a way to stop when the input is not a real historical theory. To be solved later.
+
+**9. Changing the project style**
+Community history was not interesting, so the project became a research agent that untangles historical theories. The plan is to explain disagreements instead of listing them, and to give a conclusion only as strong as the evidence.
+
+**10. Getting information is hard and costly**
+Web search is usually paid or limited. See [Finding information for free](#finding-information-for-free): free site APIs first, a free-tier search tool for the rest, and caching everywhere.
+
+---
 
 ## Known limitations
 
-- Web search (via `ddgs`, a free tool) is not fully reliable and can occasionally fail or get rate-limited — the Fact Checker is built to carry on without reference material rather than crash when this happens, but reference material is sometimes thin.
-- The model can still make mistakes the Fact Checker doesn't catch. This tool is an assistant for drafting a first pass, not a replacement for an actual historian's review.
-- Currently tested in depth on one community (Padma Velama) — results on other communities haven't been checked as thoroughly yet.
+- The model cannot browse the internet, so the sources it suggests are leads, not checked facts. Some will be wrong. A source that cannot be found is simply skipped.
+- Scanned old books have messy text, so exact quotes can fail to match.
+- Free search tools can be rate-limited or fail.
+- Tested in depth on only one theory so far.
+- The model can still make mistakes the quote checker does not catch (for example, a real quote used to support the wrong claim). Treat every report as a draft to be checked by a person.
+
+## Disclaimer
+This tool uses AI to write historical content, and AI can make mistakes, including stating things confidently that are not true. Treat every report as a draft to be checked, not a finished source. This project is not meant to favor or offend any community. See [DISCLAIMER.md](DISCLAIMER.md).
 
 ## Possible next steps
 
-- Let the Writer Agent search the web itself while writing (instead of only checking afterward), using Sarvam's built-in support for tool calls.
-- Swap the free search tool for a paid search API for more reliable results.
-- Export the final report to a PDF or a nicely formatted document instead of plain console output.
+- Stop early when the input is not a real historical theory (problem 8).
+- Let the agent search the web itself using Sarvam's tool-call support.
+- Export the final report to PDF or a nicely formatted document.

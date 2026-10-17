@@ -1,18 +1,23 @@
 import os
-from sarvamai import SarvamAI,AsyncSarvamAI
+from pathlib import Path
+
 from dotenv import load_dotenv
-from questioner import QuestionerAgent
-from src.writer import Writer
-from src.fact_checker import FactChecker
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from sarvamai import SarvamAI
+from src.retriver import retrieve
+from src.questioner import QuestionerAgent
+from src.reader import ReaderAgent
+from src.concluder import ConcluderAgent
 
 load_dotenv()
 api_key = os.getenv("SARVAM_API_KEY")
 
+
 class Ask(BaseModel):
     question: str
+
 
 FOOTER = """
 ---
@@ -25,8 +30,14 @@ questioner_model = "sarvam-105b"
 questioner_prompt = """You are a research agent. Your job is to untangle a historical theory:
 find where it came from, what it is really based on, and what the evidence supports.
 Output JSON only. No prose, no code fences.
-Schema: {"ready": bool, "reason": str, "questions": [{"id": str, "question": str, "sources": [{"name": str, "site": str, "query": str}]}]}
+Schema: {"ready": bool, "reason": str, "claims": [{"claim": str, "status": "supported"|"contradicted"|"open", "why": str, "missing": str}], "questions": [{"id": str, "question": str, "sources": [{"name": str, "site": str, "query": str}]}]}
 You get the theory, the questions asked so far, and the answers found so far.
+Judge only from the answers given. Never fill gaps from what you already know.
+Claims:
+- A theory is several smaller claims joined together (who, when, how, what language, what happened to the people there). Split it into these parts.
+- status: supported = different kinds of evidence agree (text + archaeology + genetics, not writers copying each other). contradicted = solid evidence goes against it. open = evidence is missing, thin, or only one kind.
+- why: the evidence behind the status, in one or two sentences. missing: for open parts, the specific evidence that would settle it, else "".
+- Update last round's table. Do not restart it.
 Questions:
 - Ask what must be understood: what exactly is claimed, who first claimed it and on what basis, what the key words originally meant, what evidence exists (texts, archaeology, genetics, language), and how later writers changed or reused the claim.
 - Ask as many as needed: 4-8 at the start, 1-3 per later round.
@@ -37,88 +48,94 @@ Sources:
 - Never invent a URL. If unsure a source exists, give a short description and rely on the query.
 Ready:
 - No answers yet: ready is false.
-- ready is true only if the claim is traced to its origin, every disagreement has an explanation (or a named missing piece of evidence), and the answers form one consistent story. Then questions must be [].
-- Otherwise ready is false. Add new questions for the biggest gaps and for answers that still conflict. Never repeat old questions."""
+- ready is true when an advanced model could write the full untangling from these answers alone: the claim is traced to its origin, every part has a status with reasons, and every disagreement is explained.
+- Open parts do not block ready. If the missing evidence cannot realistically exist (for example, no writing from that period), keep it open, say so in missing, and never ask for it again.
+- ready is false if a part has no status, a disagreement is unexplained, or an open part could still be settled by another search.
+- If the last round gave no new evidence for any open part, ready is true.
+- When ready is true, questions must be []. In reason, say what stays open and why."""
 
-writer_model = "sarvam-105b"
-writer_retry_token_schedule = [3000, 5000, 8000]
-writer_prompt = """You are a history section writer. You will be given a section
-title, a goal, a historical period, and allowed source types.
+reader_model = "glm5.3"
+reader_prompt = """You are the Reader in a research team. You get ONE research question and the text pieces found for it. The pieces come from numbered resources (Resource 1, 2, 3 ... in the order given). Pull out every fact that helps answer the question and write them as ONE paragraph.
 Rules:
-- Write ~200-300 words covering ONLY that period. Do not drift into other eras.
-- Use ONLY the given source_types as your evidence basis. If source_types is
-  ["oral_tradition"], say so explicitly — do not invent inscriptions or texts.
-- Separate established fact from tradition/theory using phrasing like
-  "According to X" or "Oral tradition holds that Y", never state theories as fact.
-- Cite claims inline as [1], [2], matching a "Sources:" list at the end
-  describing what each source is (e.g. "[1] Colonial-era gazetteer record").
-- If evidence for this period is genuinely thin, say so rather than padding.
-- Write in a plain, neutral, encyclopedia-style tone. Do not use celebratory,
-  promotional, or glorifying language.
-- Never say or imply this community is superior, nobler, or more important than
-  any other community. Do not compare or rank it against other groups.
-- Describe leadership, bravery, or skill as things specific named individuals did,
-  not as a trait the whole community has. Do not generalize one person's actions
-  to "the community's nature."
-- If the section involves caste rank, social status, or disputed origin claims,
-  present them as claims made by the community or by specific sources — never
-  state them as settled fact.
-- If the section touches modern political topics (such as caste classification
-  or reservation policy), describe different viewpoints fairly without taking
-  a side."""
+- Use ONLY the text you are given. Never add anything from your own memory. If the text does not say it, do not write it.
+- Answer the question first, in plain words. If the text does not answer it, say: "The retrieved text does not answer this question."
+- After every fact, add the resource number in brackets, like [2]. If two resources say the same thing, write [1][3].
+- For the most important claims, copy the exact words in quotation marks. Never change a word inside quotation marks.
+- Say who said it and when, if the text tells you (author, book, century). If a date is disputed or unknown, say so. Never guess an author or a date.
+- If two resources disagree, write both claims with their numbers. Give the reason only if the text gives one. Otherwise write "the text does not explain the difference".
+- Several writers repeating each other is not separate proof. If the text shows one copied another, say so.
+- If a not_found list is given, end with one sentence naming those sources and say a missing source is not evidence for or against anything.
+- Plain, neutral tone. No praise, no blame, no taking sides.
+- Output ONE paragraph of plain text. with headings of questions or a title for information"""
 
-fact_checker_model = "sarvam-105b"
-fact_checker_prompt = """You are checking and correcting a full history report made of multiple sections.
-You will get the community this report should be about, reference material found online,
-and the full report broken into sections, each marked with its id and title.
+concluder_model = "sarvam-105b"
+concluder_prompt = """You are the Concluder in a research team. You get a theory, and for each question asked, the facts the Reader collected, with resource numbers like [2].
+Write the final untangling of the theory.
+Rules:
+- Use ONLY the facts you are given. Never add anything from your own memory.
+- Split the theory into its smaller claims. For each, say who first made it, what it rests on, and whether the evidence supports it, goes against it, or is not enough to say.
+- Where sources disagree, give the one explanation that fits all of them, if the facts allow it. If not, say what is unexplained and what evidence would settle it.
+- Different kinds of evidence agreeing (text, archaeology, genetics, language) counts for more than writers repeating each other.
+- Keep the [n] numbers and never change a quote.
+- Come to a conclusion at the end with proofs and never end with contridictions.
+- Plain, neutral tone. Take no side but try to come to conclusion by untangling the information provided"""
 
-For each section, check:
-1. Does it describe a DIFFERENT community as if it were this one?
-2. Does anything in it contradict the reference material?
-3. Does it state anything as plain fact that should say "oral tradition says"
-or "according to X" instead?
+theory="Aryan Invasion"
+client = SarvamAI(api_subscription_key=api_key)
+MAX_ITER = 3
+reader_response = None
 
-Fix any problems directly in the text. If a section is fine, return it unchanged.
-You must return EVERY section you were given, in the same order, with the same ids.
-
-Reply with JSON only, no other text, in this exact shape:
-{"sections": [{"id": "...", "title": "...", "content": "corrected or unchanged text"}]}"""
-
-
-client = SarvamAI(api_subscription_key = api_key)
-async_client = AsyncSarvamAI(api_subscription_key = api_key)
-
-question = QuestionerAgent(
-    client = client ,
-    planner_model = questioner_model ,
-    planner_prompt = questioner_prompt
-)
-writer = Writer(
-    client = async_client ,
-    writer_model = writer_model ,
-    writer_retry_token_schedule = writer_retry_token_schedule ,
-    writer_prompt = writer_prompt
+questioner_agent = QuestionerAgent(
+    client=client,
+    questioner_model=questioner_model,
+    questioner_prompt=questioner_prompt,
 )
 
-fact_checker = FactChecker(
-    client = client ,
-    fact_checker_model = fact_checker_model ,
-    fact_checker_prompt = fact_checker_prompt
+reader_agent = ReaderAgent(
+    client=client,
+    reader_model=reader_model,
+    reader_prompt=reader_prompt,
 )
+
+concluder_agent = ConcluderAgent(
+    client=client,
+    concluder_model=concluder_model,
+    concluder_prompt=concluder_prompt,
+)
+
+def as_text(h):
+    return "\n\n".join(f"Q: {q}\nA: {a}" for q, a in h)
+
+def processing(theory: str) -> dict:
+    history, ready = [], False
+    for _ in range(MAX_ITER):
+        qr = questioner_agent.questioner(theory=theory, pre_context=as_text(history))
+        if qr.ready:
+            ready = True
+            break
+        for q in qr.questions:
+            found = retrieve(q)
+            answer = reader_agent.reader(theory=theory, question=q.question,
+                                         retriever_response=found)
+            history.append((q.question, answer))
+
+    conclusion = concluder_agent.conclusion(theory=theory, resource=as_text(history))
+
+    sections = [{
+        "id": "",
+        "title": "Conclusion" if ready else "Conclusion (partial: stopped at the round limit)",
+        "content": conclusion,
+    }]
+    sections += [
+        {"id": f"Q{i}", "title": q, "content": a}
+        for i, (q, a) in enumerate(history, 1)
+    ]
+    return {"answer": sections}
 
 app = FastAPI()
-async def processing(theory):
-    planned_outline_json = question.questioner(theory=theory)
-    raw_result = await writer.write_all_sections(
-        planned_outline_json.model_dump(),
-        theory=theory
-    )
-    result = fact_checker.fact_check_all(raw_result ,theory=theory)
-    return result
 
 @app.post("/ask")
-async def ask(body: Ask):
-    result = await processing(body.question)
-    return {"answer": result}
+def ask(body: Ask):
+    return processing(body.question)
 
-app.mount("/", StaticFiles(directory="static", html=True))
+app.mount("/", StaticFiles(directory="static", html=True)) 
