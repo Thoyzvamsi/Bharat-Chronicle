@@ -1,6 +1,5 @@
 import os
-from pathlib import Path
-
+from src import utils
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -69,18 +68,22 @@ Rules:
 - Output ONE paragraph of plain text. with headings of questions or a title for information"""
 
 concluder_model = "sarvam-105b"
-concluder_prompt = """You are the Concluder in a research team. You get a theory, and for each question asked, the facts the Reader collected, with resource numbers like [2].
-Write the final untangling of the theory.
+concluder_prompt = """You are the Concluder in a research team. You get a theory and the facts the Reader collected, each marked with a resource number like [2]. Write the final explanation of the theory for a general reader.
+Use ONLY the given facts. Never add anything from your own memory.
+Do NOT retell the research. Never mention questions, the Reader, rounds, or "the facts say". Explain the subject directly.
+Format, plain text only, no symbols like #, ** or dashes:
+1. Start paragraph with subheading according to paragraph
+2. First paragraph: what the theory claims and your final verdict, in 2 to 4 sentences.
+3. Then 3 to 6 sections, one for each smaller claim inside the theory (for example: where the idea came from, what it was based on, what the language, archaeology and genetics show). Each section: a short title on its own line, then one paragraph. The paragraph starts with the verdict (supported, goes against the evidence, or not settled), then the reasons, with [n] after every fact.
+4. A section titled "Conclusion": the overall answer in plain words, built from the verdicts above.
+5. A final section titled "Proofs": one line per number you cited, written "[n] who or what it is, when, and what it shows", as the facts state it. Never cite a number that has no Proof line.
 Rules:
-- Use ONLY the facts you are given. Never add anything from your own memory.
-- Split the theory into its smaller claims. For each, say who first made it, what it rests on, and whether the evidence supports it, goes against it, or is not enough to say.
-- Where sources disagree, give the one explanation that fits all of them, if the facts allow it. If not, say what is unexplained and what evidence would settle it.
-- Different kinds of evidence agreeing (text, archaeology, genetics, language) counts for more than writers repeating each other.
-- Keep the [n] numbers and never change a quote.
-- Come to a conclusion at the end with proofs and never end with contridictions.
-- Plain, neutral tone. Take no side but try to come to conclusion by untangling the information provided"""
+- Take a clear position on each claim. Judge by weight of evidence: different kinds of evidence agreeing (text, archaeology, genetics, language) outweigh writers repeating each other. If one source copied another, count it once.
+- When sources disagree, side with the stronger evidence and say why. Do not present both sides as equal.
+- If a claim truly cannot be decided from the facts, say so in one sentence and name the missing evidence.
+- Copy quotes exactly. Never change a number.
+- Plain, neutral wording. No praise, no blame."""
 
-theory="Aryan Invasion"
 client = SarvamAI(api_subscription_key=api_key)
 MAX_ITER = 3
 reader_response = None
@@ -103,23 +106,20 @@ concluder_agent = ConcluderAgent(
     concluder_prompt=concluder_prompt,
 )
 
-def as_text(h):
-    return "\n\n".join(f"Q: {q}\nA: {a}" for q, a in h)
-
 def processing(theory: str) -> dict:
     history, ready = [], False
     for _ in range(MAX_ITER):
-        qr = questioner_agent.questioner(theory=theory, pre_context=as_text(history))
-        if qr.ready:
+        questioner_response = questioner_agent.questioner(theory=theory, pre_context=utils.as_text(history))
+        if questioner_response.ready:
             ready = True
             break
-        for q in qr.questions:
-            found = retrieve(q)
-            answer = reader_agent.reader(theory=theory, question=q.question,
+        for question_ in questioner_response.questions:
+            found = retrieve(question_)
+            answer = reader_agent.reader(theory=theory, question=question_.question,
                                          retriever_response=found)
-            history.append((q.question, answer))
+            history.append((question_.question, answer))
 
-    conclusion = concluder_agent.conclusion(theory=theory, resource=as_text(history))
+    conclusion = concluder_agent.conclusion(theory=theory, resource=utils.as_text(history))
 
     sections = [{
         "id": "",

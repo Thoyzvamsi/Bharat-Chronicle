@@ -14,8 +14,9 @@ class ConcluderAgent:
                 {'role':'system','content':self.concluder_prompt},
                 {'role':'user','content':prompt},
             ],
-            reasoning_effort = 'high',
+            reasoning_effort = 'low',
             max_tokens = 10000
         )
-
-        return response.choices[0].message.content or ""
+        choice = response.choices[0]
+        print("concluder:", choice.finish_reason, len(choice.message.content or ""))
+        return choice.message.content or ""

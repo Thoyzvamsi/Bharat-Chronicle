@@ -16,6 +16,6 @@ class ReaderAgent:
                 {"role": "user", "content": prompt},
             ],
             reasoning_effort="low",
-            max_tokens=8000,
+            max_tokens=12000,
         )
         return response.choices[0].message.content or ""

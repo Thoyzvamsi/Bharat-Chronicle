@@ -1,15 +1,18 @@
 from pydantic import BaseModel, field_validator
 
+
 class Source(BaseModel):
-    name: str          # specific book or text, e.g. "Rigveda Griffith"
+    name: str          # specific book or text
     site: str          # where it is online, e.g. "archive.org"
     query: str = ""    # web search query (used for general sites)
+
 
 class Claim(BaseModel):
     claim: str
     status: str
     why: str
     missing: str
+
 
 class Question(BaseModel):
     id: str = ""       # our code sets the real id, so the model's id is not trusted
