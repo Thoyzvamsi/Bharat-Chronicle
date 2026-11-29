@@ -4,98 +4,328 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BharatChronicle</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#fbfaf7; --text:#1d1d1b; --muted:#6b6b66; --line:#dcd9d0; --accent:#1f4e79; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#171717; --text:#ececea; --muted:#9a9a94; --line:#333; --accent:#7fb2e0; }
+  /* Indigo ink and turmeric: the two colours India is known for in old trade records */
+  :root {
+    --bg:#eef1f5; --paper:#ffffff; --ink:#14213d; --muted:#5a6580; --line:#d3d9e4;
+    --indigo:#2b3f8f; --gold:#c98a00; --yes:#1f7a5c; --no:#a8392b; --open:#9a6b00;
+    --btn:#2b3f8f; --btn-ink:#ffffff;
   }
-  body { margin:0; background:var(--bg); color:var(--text);
-         font:17px/1.65 Georgia, "Times New Roman", serif; }
-  main { max-width:680px; margin:0 auto; padding:32px 20px 80px; }
-  h1 { font-size:1.5rem; margin:0 0 20px; }
-  .row { display:flex; gap:8px; }
-  input { flex:1; padding:10px 12px; font:inherit; color:inherit;
-          background:transparent; border:1px solid var(--line); border-radius:6px; }
-  button { padding:10px 18px; font:inherit; color:#fff; background:var(--accent);
-           border:0; border-radius:6px; cursor:pointer; }
-  button:disabled { opacity:.5; cursor:wait; }
-  input:focus-visible, button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-  #status { color:var(--muted); margin:16px 0 0; }
-  #status.error { color:#b3261e; }
-  section { border-top:1px solid var(--line); margin-top:28px; padding-top:4px; }
-  section h2 { font-size:1.15rem; margin:14px 0 6px; }
-  section p { margin:0; white-space:pre-wrap; }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#0e1530; --paper:#161f40; --ink:#e7ebf8; --muted:#97a2c2; --line:#2a3560;
+      --indigo:#8fa4ff; --gold:#f2b632; --yes:#5fc79f; --no:#ef8f80; --open:#e8b94f;
+      --btn:#f2b632; --btn-ink:#1a1400;
+    }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:17px/1.6 "Bricolage Grotesque", system-ui, sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:56px 22px 40px; }
+  h1 { font-weight:700; font-size:clamp(2rem,5.5vw,3.1rem); line-height:1.06;
+       letter-spacing:-.02em; margin:0 0 14px; }
+  .lede { color:var(--muted); margin:0 0 30px; max-width:48ch; }
+ 
+  form { display:flex; gap:8px; padding:6px; background:var(--paper);
+         border:1px solid var(--line); border-radius:999px; }
+  form:focus-within { border-color:var(--indigo);
+         box-shadow:0 0 0 3px color-mix(in srgb, var(--indigo) 25%, transparent); }
+  input { flex:1; min-width:0; border:0; outline:0; background:transparent;
+          color:inherit; font:inherit; padding:10px 16px; }
+  input::placeholder { color:var(--muted); }
+  #go { border:0; border-radius:999px; padding:10px 24px; font:inherit; font-weight:600;
+        background:var(--btn); color:var(--btn-ink); cursor:pointer; }
+  #go:disabled { opacity:.55; cursor:wait; }
+  button:focus-visible { outline:2px solid var(--indigo); outline-offset:2px; }
+ 
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 0; }
+  .chip { font:inherit; font-size:.9rem; color:var(--muted); background:transparent;
+          border:1px solid var(--line); border-radius:8px; padding:6px 12px; cursor:pointer; }
+  .chip:hover { color:var(--ink); border-color:var(--indigo); }
+ 
+  /* live progress */
+  #run { margin-top:46px; }
+  .tl { list-style:none; margin:0; padding:0; }
+  .st { position:relative; padding:0 0 24px 40px; color:var(--muted); }
+  .st::before { content:""; position:absolute; left:10px; top:26px; bottom:2px;
+                width:2px; background:var(--line); }
+  .st:last-child::before { display:none; }
+  .node { position:absolute; left:0; top:2px; width:22px; height:22px; border-radius:50%;
+          border:2px solid var(--line); background:var(--bg); display:grid;
+          place-items:center; font-size:12px; color:#fff; }
+  .st h3 { margin:0; font-size:1.05rem; font-weight:600; }
+  .hint { margin:0; font-size:.9rem; }
+  .st.active, .st.done { color:var(--ink); }
+  .st.active .hint, .st.done .hint { color:var(--muted); }
+  .st.active .node { border-color:var(--gold); border-top-color:transparent;
+                     animation:spin 1s linear infinite; }
+  .st.done .node { background:var(--yes); border-color:var(--yes); }
+  .st.done .node::after { content:"\2713"; }
+ 
+  .rd { margin:14px 0 6px; font-size:.85rem; font-weight:600; color:var(--muted); }
+  .q { display:flex; gap:10px; margin:0 0 6px; padding:9px 12px; font-size:.95rem; line-height:1.45;
+       color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:10px; }
+  .q .m { flex:none; width:15px; height:15px; margin-top:3px; border-radius:50%;
+          border:2px solid var(--line); }
+  .q.active { border-color:var(--gold); }
+  .q.active .m { border-color:var(--gold); border-top-color:transparent;
+                 animation:spin 1s linear infinite; }
+  .q.done .m { background:var(--yes); border-color:var(--yes); }
+  #status { margin:4px 0 0; font-size:.9rem; color:var(--muted); }
+  #status.error { color:var(--no); font-weight:500; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+ 
+  /* the report */
+  #result { margin-top:40px; }
+  .paper { background:var(--paper); border:1px solid var(--line); border-radius:6px;
+           padding:30px clamp(20px,4vw,42px) 34px; font:1.05rem/1.78 Literata, Georgia, serif; }
+  .paper h2 { margin:0; font:700 1.7rem/1.15 "Bricolage Grotesque", system-ui, sans-serif;
+              letter-spacing:-.01em; }
+  .badge { margin:10px 0 0; padding:8px 12px; font:500 .9rem/1.45 "Bricolage Grotesque", system-ui, sans-serif;
+           color:var(--open); border:1px solid var(--open); border-radius:8px; }
+  .sec { margin:28px 0 0; padding-left:16px; border-left:3px solid var(--line); }
+  .sec.yes { border-left-color:var(--yes); }
+  .sec.no { border-left-color:var(--no); }
+  .sec.open { border-left-color:var(--open); }
+  .sec.final { padding:14px 18px 16px; border-left-color:var(--indigo);
+               background:color-mix(in srgb, var(--indigo) 9%, transparent); border-radius:0 8px 8px 0; }
+  .sec h3 { margin:0; font:600 1.08rem/1.3 "Bricolage Grotesque", system-ui, sans-serif; }
+  .sec p { margin:6px 0 0; }
+  .cite { display:inline-block; min-width:1.5em; padding:0 .3em; margin:0 .12em; text-align:center;
+          font:600 .72em/1.7 "Bricolage Grotesque", system-ui, sans-serif; text-decoration:none;
+          color:var(--indigo); background:color-mix(in srgb, var(--indigo) 14%, transparent);
+          border-radius:5px; vertical-align:.12em; }
+  .cite:hover { background:color-mix(in srgb, var(--indigo) 28%, transparent); }
+  .proofbox { border-left-color:var(--line); }
+  .proofs { list-style:none; margin:10px 0 0; padding:0; font-size:.92rem; line-height:1.55; color:var(--muted); }
+  .proofs li { display:grid; grid-template-columns:2.2rem 1fr; padding:6px 4px; border-radius:6px; }
+  .proofs .n { font:600 .85rem "Bricolage Grotesque", system-ui, sans-serif; color:var(--indigo); }
+  .proofs li.flash { background:color-mix(in srgb, var(--gold) 26%, transparent); }
+ 
+  footer { max-width:760px; margin:0 auto; padding:0 22px 60px; font-size:.85rem; color:var(--muted); }
+ 
+  @media (prefers-reduced-motion: reduce) {
+    .st.active .node, .q.active .m { animation:none; border-top-color:var(--gold); }
+    html { scroll-behavior:auto; }
+  }
 </style>
 </head>
 <body>
 <main>
-  <b><h1>Name a Historical Theory let's Untangle.</h1></b>
-
-  <div class="row">
-    <input id="q" placeholder="Type here" autocomplete="off">
-    <button id="go" onclick="send()">Get history</button>
-  </div>
-
-  <p id="status" role="status"></p>
-  <div id="out"></div>
+  <h1>Untangle a historical theory</h1>
+  <p class="lede">Name a theory. Watch the agent ask questions, collect sources, and reach a verdict you can check.</p>
+ 
+  <form id="f">
+    <input id="q" placeholder="For example: Aryan Invasion" autocomplete="off" aria-label="Historical theory">
+    <button id="go" type="submit">Research it</button>
+  </form>
+  <div class="chips" id="chips"></div>
+ 
+  <section id="run" hidden>
+    <ol class="tl" id="tl"></ol>
+    <p id="status" role="status" aria-live="polite"></p>
+  </section>
+ 
+  <div id="result"></div>
 </main>
-
+<footer>This report was written by an AI model and can contain mistakes. Treat it as a draft for review, not a verified record.</footer>
+ 
 <script>
-const q = document.getElementById("q");
-const go = document.getElementById("go");
-const status = document.getElementById("status");
-const out = document.getElementById("out");
-
-q.addEventListener("keydown", e => { if (e.key === "Enter") send(); });
-
-function showError(msg) {
-  status.className = "error";
-  status.textContent = msg;
+const THEORIES = ["Aryan Invasion", "Saraswati River", "Decline of the Indus Valley"];
+const STAGES = [
+  ["Questioning", "Deciding what needs to be checked"],
+  ["Retrieving",  "Fetching sources for each question"],
+  ["Reading",     "Pulling the facts out of the sources"],
+  ["Concluding",  "Weighing the evidence and writing the verdict"],
+];
+ 
+const $ = id => document.getElementById(id);
+const el = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
+const input = $("q"), go = $("go"), run = $("run"), status = $("status"), result = $("result");
+ 
+let es = null, timer = null, t0 = 0, finished = false, theory = "", activeQ = null;
+const qEls = new Map();
+ 
+/* ---------- build the progress timeline once ---------- */
+const stEls = STAGES.map(([name, hint]) => {
+  const li = el("li", "st");
+  li.innerHTML = '<span class="node"></span><h3></h3><p class="hint"></p>';
+  li.querySelector("h3").textContent = name;
+  li.querySelector(".hint").textContent = hint;
+  $("tl").append(li);
+  return li;
+});
+const qs = el("div");
+stEls[0].append(qs);   // the asked questions live under "Questioning"
+ 
+function setStage(i) {
+  stEls.forEach((li, k) => li.className = "st " + (k < i ? "done" : k === i ? "active" : ""));
 }
-
-async function send() {
-  const question = q.value.trim();
-  if (!question) { showError("Type a community name first."); return; }
-
-  go.disabled = true;
-  status.className = "";
-  status.textContent = "Researching. This can take a minute...";
-  out.innerHTML = "";
-
-  try {
-    const res = await fetch("/ask", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question })
-    });
-    if (!res.ok) throw new Error("Server returned " + res.status + ". Check the terminal for the error.");
-
-    const data = await res.json();
-    status.textContent = "";
-
-    // Expected shape: { answer: [ {id, title, content}, ... ] }
-    if (!Array.isArray(data.answer)) {
-      const pre = document.createElement("pre");
-      pre.textContent = JSON.stringify(data, null, 2);
-      out.append(pre);
-      return;
-    }
-
-    for (const s of data.answer) {
-      const box = document.createElement("section");
-      const h = document.createElement("h2");
-      h.textContent = (s.id ? s.id + "  " : "") + (s.title || "");
-      const p = document.createElement("p");
-      p.textContent = s.content || "";   // textContent on purpose: never insert LLM text as HTML
-      box.append(h, p);
-      out.append(box);
-    }
-  } catch (e) {
-    showError(e.message || "Something went wrong.");
-  } finally {
-    go.disabled = false;
+ 
+/* ---------- questions ---------- */
+function addQuestions(round, items) {
+  const h = el("p", "rd");
+  h.textContent = "Round " + round;
+  qs.append(h);
+  for (const text of items) {
+    const row = el("div", "q");
+    row.innerHTML = '<span class="m"></span><span class="t"></span>';
+    row.querySelector(".t").textContent = text;   // textContent: never insert model text as HTML
+    qs.append(row);
+    qEls.set(text, row);
   }
+}
+ 
+function markQ(text) {
+  if (activeQ) { activeQ.classList.remove("active"); activeQ.classList.add("done"); activeQ = null; }
+  const row = text && qEls.get(text);
+  if (row) { row.classList.add("active"); activeQ = row; }
+}
+ 
+/* ---------- stream ---------- */
+function stop() {
+  if (es) { es.close(); es = null; }          // close it, or the browser reconnects and re-runs everything
+  clearInterval(timer);
+}
+ 
+function start(name) {
+  name = name.trim();
+  if (!name) { input.focus(); return; }
+  stop();
+  theory = name; input.value = name; finished = false;
+  qs.replaceChildren(); qEls.clear(); activeQ = null;
+  result.replaceChildren();
+  run.hidden = false; go.disabled = true;
+  status.className = ""; setStage(0);
+ 
+  t0 = Date.now();
+  const tick = () => status.textContent = "Working for " + Math.round((Date.now() - t0) / 1000) + " seconds.";
+  tick(); timer = setInterval(tick, 1000);
+ 
+  es = new EventSource("/api/stream?theory=" + encodeURIComponent(name));
+  es.onmessage = e => onEvent(JSON.parse(e.data));
+  es.onerror = () => { if (!finished) fail("Lost the connection to the server. Check the terminal for the error, then try again."); };
+}
+ 
+function onEvent(ev) {
+  switch (ev.stage) {
+    case "questioning": setStage(0); break;
+    case "questions":   addQuestions(ev.round, ev.items); break;
+    case "retrieving":  setStage(1); markQ(ev.question); break;
+    case "reading":     setStage(2); markQ(null); break;
+    case "concluding":  setStage(3); markQ(null); break;
+    case "done":        finish(ev.answer); break;
+    case "error":       fail(ev.message || "The research stopped with an error."); break;
+  }
+}
+ 
+function finish(answer) {
+  finished = true; stop(); markQ(null); setStage(STAGES.length);
+  status.className = "";
+  status.textContent = "Finished in " + Math.round((Date.now() - t0) / 1000) + " seconds.";
+  go.disabled = false;
+  render(answer);
+}
+ 
+function fail(msg) {
+  finished = true; stop();
+  status.className = "error"; status.textContent = msg;
+  go.disabled = false;
+}
+ 
+/* ---------- turn the plain-text report into sections ---------- */
+function parse(text) {
+  const lines = text.split("\n").map(l => l.trim());
+  const out = []; let cur = null;
+  lines.forEach((line, i) => {
+    if (!line) return;
+    const afterBlank = i === 0 || !lines[i - 1];
+    const isHeading = afterBlank && line.length <= 70 && !/[.!?;,:]$/.test(line) && !/\[\d+\]/.test(line);
+    if (isHeading) { cur = { title: line, lines: [] }; out.push(cur); }
+    else { if (!cur) { cur = { title: "", lines: [] }; out.push(cur); } cur.lines.push(line); }
+  });
+  return out;
+}
+ 
+function cites(p, text) {
+  text.split(/(\[\d+\])/).forEach(part => {
+    const m = part.match(/^\[(\d+)\]$/);
+    if (!m) { p.append(part); return; }
+    const a = el("a", "cite");
+    a.href = "#proof-" + m[1]; a.textContent = m[1];
+    a.addEventListener("click", e => {
+      e.preventDefault();
+      const t = $("proof-" + m[1]);
+      if (!t) return;
+      t.scrollIntoView({ behavior: "smooth", block: "center" });
+      t.classList.add("flash"); setTimeout(() => t.classList.remove("flash"), 1600);
+    });
+    p.append(a);
+  });
+}
+ 
+function section(sec) {
+  const box = el("section", "sec");
+  if (sec.title) { const h = el("h3"); h.textContent = sec.title; box.append(h); }
+ 
+  if (/^proofs?$/i.test(sec.title)) {
+    box.classList.add("proofbox");
+    const ol = el("ol", "proofs");
+    for (const line of sec.lines) {
+      const li = el("li"), m = line.match(/^\[(\d+)\]\s*(.*)$/);
+      if (m) {
+        li.id = "proof-" + m[1];
+        const n = el("span", "n"), t = el("span");
+        n.textContent = m[1]; t.textContent = m[2];
+        li.append(n, t);
+      } else li.textContent = line;
+      ol.append(li);
+    }
+    box.append(ol);
+    return box;
+  }
+ 
+  if (/^conclusion$/i.test(sec.title)) box.classList.add("final");
+  const first = sec.lines[0] || "";
+  if (/^supported/i.test(first)) box.classList.add("yes");
+  else if (/^goes against/i.test(first)) box.classList.add("no");
+  else if (/^not settled/i.test(first)) box.classList.add("open");
+ 
+  for (const line of sec.lines) { const p = el("p"); cites(p, line); box.append(p); }
+  return box;
+}
+ 
+function render(answer) {
+  const paper = el("article", "paper");
+  const h = el("h2"); h.textContent = theory; paper.append(h);
+ 
+  if (Array.isArray(answer) && answer.some(s => /partial/i.test(s.title || ""))) {
+    const b = el("p", "badge");
+    b.textContent = "Partial answer. The research hit its round limit, so some claims may be unsettled.";
+    paper.append(b);
+  }
+  for (const s of Array.isArray(answer) ? answer : [])
+    for (const sec of parse(s.content || "")) paper.append(section(sec));
+ 
+  if (!paper.querySelector(".sec")) {
+    const p = el("p"); p.textContent = "The agent finished but returned no text. Try again.";
+    paper.append(p);
+  }
+  result.replaceChildren(paper);
+  paper.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+ 
+/* ---------- wiring ---------- */
+$("f").addEventListener("submit", e => { e.preventDefault(); start(input.value); });
+for (const t of THEORIES) {
+  const b = el("button", "chip"); b.type = "button"; b.textContent = t;
+  b.addEventListener("click", () => start(t));
+  $("chips").append(b);
 }
 </script>
 </body>
 </html>
+ 

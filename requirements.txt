@@ -7,3 +7,4 @@ trafilatura
 lxml_html_clean
 pymupdf
 python-dotenv
+json-repair

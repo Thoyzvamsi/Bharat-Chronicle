@@ -33,9 +33,16 @@ class ConcluderAgent:
                 {'role':'system','content':concluder_prompt},
                 {'role':'user','content':prompt},
             ],
-            reasoning_effort = 'low',
+            reasoning_effort = None,
             max_tokens = self.max_tokens
         ))
         choice = response.choices[0]
-        print("concluder:", choice.finish_reason, len(choice.message.content or ""))
-        return choice.message.content or ""
+        text = choice.message.content or ""
+        thinking = getattr(choice.message, "reasoning_content", None) or ""
+        print(f"[concluder] finish={choice.finish_reason} content={len(text)} thinking={len(thinking)}")
+
+        if not text:
+            raise RuntimeError(
+                f"Concluder returned nothing (finish={choice.finish_reason}, thinking={len(thinking)} chars)"
+            )
+        return text

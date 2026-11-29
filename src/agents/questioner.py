@@ -3,6 +3,8 @@ from pydantic import ValidationError
 from src.utils import extract_json, with_retry
 from src.models import Questions
 from src.examples import QUESTIONER_EXAMPLE
+from src.utils import with_retry, extract_json
+
 
 questioner_prompt = """You are a research agent. Your job is to untangle a historical theory:
 find where it came from, what it is really based on, and what the evidence supports.
@@ -40,26 +42,35 @@ class QuestionerAgent:
 
     def questioner(self, theory: str, retries: int = 2, pre_context: str | None = None) -> Questions:
         if pre_context:
-            prompt = (f"Theory: {theory}\n\n"
-                      f"context from previous iterations :\n{pre_context}")
+            prompt = f"Theory: {theory}\n\ncontext from previous iterations :\n{pre_context}"
         else:
             prompt = f"Theory: {theory}\n\nNo pre context yet."
 
         last_error = None
-        response = with_retry(lambda: self.client.chat.completions(
-            model=self.questioner_model,
-            messages=[
-                {"role": "system", "content": questioner_prompt},
-                {"role": "user", "content": prompt},
-            ],
-            temperature=0.2,
-            reasoning_effort=None,
-            max_tokens=self.max_tokens,
-        ))
-        json_text = response.choices[0].message.content or ""
+        for attempt in range(retries + 1):
+            stream = with_retry(lambda: self.client.chat.completions(
+                model=self.questioner_model,
+                messages=[
+                    {"role": "system", "content": questioner_prompt},
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=0.2,
+                reasoning_effort=None,
+                max_tokens=self.max_tokens,
+                stream=True,
+            ))
 
-        try:
-            return Questions.model_validate(extract_json(json_text))
-        except (ValueError, ValidationError) as e:
-            last_error = e
-        raise RuntimeError(f"Questioner failed: {last_error}")
+            chunks = []
+            for chunk in stream:
+                if chunk.choices and chunk.choices[0].delta.content:
+                    chunks.append(chunk.choices[0].delta.content)
+                    # print(chunk.choices[0].delta.content,end="",flush=True)
+            raw = "".join(chunks)
+
+            try:
+                return Questions.model_validate(extract_json(raw))
+            except (ValueError, ValidationError) as e:
+                last_error = e
+                print(f"[questioner] try {attempt + 1} failed: {e}")
+
+        raise RuntimeError(f"Questioner failed after {retries + 1} tries: {last_error}")

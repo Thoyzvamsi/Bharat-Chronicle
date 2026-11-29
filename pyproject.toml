@@ -3,4 +3,3 @@
 name = "Bharat-Chronicle"
 version = "v1.0.0"
 requries-python = ">=3.10"
-dependancies = ["sarvamai","python-dotenv","pydantic","ddgs"]

@@ -1,9 +1,3 @@
-# Put this file at src/examples.py
-#
-# ONE made-up theory is followed through all three agents.
-# It is made up on purpose: the model learns the STYLE, not facts,
-# and your real test theory (Aryan Invasion) stays a fair test.
-
 # ---------------------------------------------------------------
 # What the Reader writes, and what the Concluder reads
 # ---------------------------------------------------------------
@@ -89,25 +83,6 @@ text: ... fallen stone dated by coins to the 1790s lies directly on the tower fl
 Q3: What does the keeper's logbook say about the storm?
 not_found: Keeper's logbook of the Merrow light
 """
-
-READER_PROMPT = """You are the Reader in a research team. You get numbered resources like [1], each with pieces of text, grouped under the question they were found for. Your job is to sort the facts so the Concluder can use them easily.
-Rules:
-- Use ONLY the text you are given. Never add anything from your own memory. If the text does not say it, do not write it.
-- Group the facts by AREA: a smaller claim inside the theory. Do not group by question. Several questions can feed one area. Start each area with "AREA:" and a short question.
-- Under each area, one line per fact: who said it and when (only if the text tells you; never guess), the KIND of evidence (text, archaeology, genetics, language, or modern summary), and what it says. For the most important facts copy the exact words in quotation marks. Never change a word inside quotation marks.
-- After every fact add the resource number in brackets, like [2]. If two resources say the same thing, write [1][3].
-- If two resources disagree, say what they agree on (the core) and what they differ on (the detail). Give the reason only if the text gives one. Otherwise write "the text does not explain the difference".
-- Several writers repeating each other is not separate proof. If the text shows one copied another, or a source adds no new evidence, say so.
-- If the text does not answer a question, write "NOT ANSWERED:" and what, then "The retrieved text does not answer this question."
-- If a not_found list is given, write "NOT FOUND:" and the names. Add that a missing source is not evidence for or against anything.
-- End with "RESOURCES:" and one line for every number you cited: [n] name, who or what it is, when.
-- Plain, neutral text. No praise, no blame, no taking sides. No markdown symbols.
-
-EXAMPLE (style only. Made-up theory. Never reuse its facts or wording.)
-Input:
-""" + READER_EXAMPLE_INPUT + """
-Good output:
-""" + EXAMPLE_NOTES
 
 # ---------------------------------------------------------------
 # CONCLUDER: add to the end of concluder_prompt

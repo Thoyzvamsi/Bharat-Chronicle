@@ -118,6 +118,8 @@ def tavily_search(q: str, n: int = 3) -> list[str] | None:
  
 def search(source: Source, n: int = 3) -> list[str]:
     """Pick the right search for the site. Results are cached so repeat runs cost nothing."""
+    
+    BLOCKED = ("jstor.org", "nature.com", "oxfordhandbooks.com", "sciencedirect.com", "academia.edu")
     f = utils._cache_file(f"{source.site}|{source.name}|{source.query}|{n}", ".json", cache=CACHE)
     if f.exists():
         return json.loads(f.read_text())
@@ -127,7 +129,11 @@ def search(source: Source, n: int = 3) -> list[str]:
     elif "wikisource" in source.site:
         urls = search_wikisource(source.name, n)
     else:
-        urls = tavily_search(f"{source.query or source.name} site:{utils._bare_site(source.site)}", n)
+        site = utils._bare_site(source.site)
+        q = source.query or source.name
+        if not any(b in site for b in BLOCKED):
+            q += f" site:{site}"   # blocked sites: search the open web instead
+        urls = tavily_search(q, n)
  
     if urls is None:   # the call failed, so do not cache it and try again next time
         return []

@@ -21,8 +21,18 @@ log = logging.getLogger(__name__)
 def extract_json(text: str) -> dict:
     match = re.search(r"\{.*\}", text, re.DOTALL)
     if not match:
-        raise ValueError("No JSON found in model output")
-    return json.loads(match.group(0))
+        raise ValueError(f"No JSON found in model output: {text[:200]!r}")
+    raw = match.group(0)
+    raw = re.sub(r'"id":\s*"id":', '"id":', raw)  # model glitch: "id": "id": "3"
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as e:
+        print(f"[bad json] near: {raw[max(0, e.pos - 80): e.pos + 80]!r}")
+        try:
+            from json_repair import repair_json
+        except ImportError:
+            raise e
+        return json.loads(repair_json(raw))
  
  
 def keywords_of(text: str ,STOP: set[str]) -> list[str]:
