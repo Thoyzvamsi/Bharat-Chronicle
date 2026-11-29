@@ -34,12 +34,17 @@ def retrieve(question: Question, pieces_per_page: int = 3) -> Retrieved:
             if url in seen:
                 continue
             seen.add(url)
- 
-            text = utils.fetch_text(url, HEADERS=HEADERS, MAX_BYTES=MAX_BYTES, cache=CACHE)
-            if not text:
+
+            try:
+                text = utils.fetch_text(url, HEADERS=HEADERS, MAX_BYTES=MAX_BYTES, cache=CACHE)
+            except Exception as e:
+                log.warning("skip %s: %s", url, e)
                 continue
+            if not text:          # keep this line: fetch_text returns None for dead or empty pages
+                continue
+
             pieces = utils.best_pieces(utils.chunk(text), keywords, pieces_per_page)
-            if pieces:   # pages with nothing about the question are dropped
+            if pieces:
                 resources.append(Resource(source_name=source.name, url=url, pieces=pieces))
                 got_something = True
  

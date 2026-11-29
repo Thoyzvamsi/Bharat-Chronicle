@@ -3,6 +3,7 @@ import json,os,re
 from pathlib import Path
 import httpx
 import trafilatura
+import random,time
  
 try:
     import pymupdf  # only needed for PDF pages
@@ -45,6 +46,20 @@ def _bare_site(site: str) -> str:
     """'https://www.example.org/' -> 'www.example.org'"""
     return re.sub(r"^https?://", "", site).strip("/")
 
+def with_retry(fn, tries=2):
+    for i in range(tries):
+        t = time.time()
+        try:
+            out = fn()
+            print(f"call took {time.time() - t:.0f}s")
+            return out
+        except (httpx.TimeoutException, httpx.NetworkError):
+            if i == tries - 1:
+                raise
+        except Exception as e:
+            if "429" not in str(e) or i == tries - 1:
+                raise
+        time.sleep(2 ** i + random.random())
  
 # ---------- download: URL -> clean text ----------
  

@@ -1,21 +1,23 @@
+from src.examples import READER_PROMPT as reader_prompt
+from src.utils import with_retry
+
 class ReaderAgent:
-    def __init__(self,client, reader_model, reader_prompt):
+    def __init__(self,client, reader_model, max_tokens):
         self.client = client
         self.reader_model = reader_model
-        self.reader_prompt = reader_prompt
+        self.max_tokens = max_tokens
 
-    def reader(self, theory: str, question: str, retriever_response) -> str:
+    def reader(self, theory: str,information_found: list[str:str]) -> str:
         prompt = (f"Theory: {theory}\n\n"
-                f"Question: {question}\n\n"
-                f"Resources:\n{retriever_response}")
+                f"Information found:\n{information_found}")
 
-        response = self.client.chat.completions_v2(
+        response = with_retry(lambda: self.client.chat.completions_v2(
             model=self.reader_model,
             messages=[
-                {"role": "system", "content": self.reader_prompt},
+                {"role": "system", "content": reader_prompt},
                 {"role": "user", "content": prompt},
             ],
             reasoning_effort="low",
-            max_tokens=12000,
-        )
+            max_tokens=self.max_tokens,
+        ))
         return response.choices[0].message.content or ""
