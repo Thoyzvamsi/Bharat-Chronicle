@@ -7,7 +7,7 @@ from src.agents.reader import ReaderAgent
 from src.agents.concluder import ConcluderAgent
 from src.examples import format_for_reader, make_context
 
-MAX_ITER = 3
+MAX_ITER = 1    # Change Iters with your requirement
 
 load_dotenv()
 api_key = os.getenv("SARVAM_API_KEY")
