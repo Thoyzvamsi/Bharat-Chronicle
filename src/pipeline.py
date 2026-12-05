@@ -12,8 +12,8 @@ MAX_ITER = 3
 load_dotenv()
 api_key = os.getenv("SARVAM_API_KEY")
 
-questioner_model = "sarvam-105b"
-reader_model = "glm5.3-flash"
+questioner_model = "glm5.3-flash"
+reader_model = "deepseekv4.1-flash-1017"
 concluder_model = "sarvam-105b"
 
 client = SarvamAI(api_subscription_key=api_key ,timeout=300)
@@ -73,7 +73,7 @@ def processing_stream(theory: str):
             print(f"[reader] notes={len(notes)} chars")
             context = make_context(q.claims, asked, notes)
 
-            time.sleep(0.3)
+            time.sleep(0.5)
 
         yield {"stage": "concluding"}
         conclusion = concluder_agent.conclusion(theory=theory, resource=notes)

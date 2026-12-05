@@ -1,10 +1,10 @@
-# BharatChronicle
+# Bharat-Chronicle
 
 A research agent that takes a historical theory (example used in development: **Aryan Invasion theory**), finds the real evidence behind it, explains why the sources disagree, and gives one clear conclusion. If the evidence cannot settle the question, it says exactly which evidence is missing instead of pretending to be sure.
 
 Built on the Sarvam AI API, as a learning project and portfolio piece.
 
-> **Status:** redesign in progress. Version 1 (a community history writer) is built. The new design below is being built step by step. See the [Build plan](#build-plan).
+> **Status:** v1.0.0. The redesigned research agent is built and runs as a small web app: type a theory, watch the research happen live, and read the final verdict. Run it with the steps in [Setup](#setup).
 
 ---
 
@@ -16,82 +16,68 @@ The better problem: old theories are a tangle. Some claims are copied from older
 
 ## What it does
 
-1. You give it a theory name.
-2. The **Planner** writes research questions. The questions ask: what exactly is claimed, who first said it and on what basis, what the key words originally meant, what evidence exists (texts, archaeology, genetics, language), and how later writers changed the claim.
-3. Each question comes with **sources**: a named book, text, or page, the website where it can be found, and a search query to find it.
-4. The **Searcher** downloads those pages. The **Reader** pulls out facts, each with an exact quote.
-5. The **Quote Checker** deletes any fact whose quote is not really on the page.
-6. The **Untangler** takes facts that disagree and explains why they disagree.
-7. The Planner looks at what we have. Either it is ready to conclude, or it adds new questions and the loop runs again (with a hard limit on rounds and cost).
-8. The **Writer** writes the final report using only the checked facts.
+1. You type a theory into the web page.
+2. The **Questioner** splits the theory into its smaller claims (who, when, how, what language, what happened to the people there) and keeps a table of them, each marked `supported`, `contradicted`, or `open`.
+3. For every gap in that table it writes research questions, and for each question a list of **sources**: a named book or text, the website where it can be found, and a search query.
+4. The **Retriever** searches those sources, downloads the pages, and keeps only the pieces of text that match the question.
+5. The **Reader** sorts the retrieved text into facts, grouped by claim. It marks which sources agree, which disagree, which ones just repeat an older writer, and which questions the text did not answer. It is allowed to use *only* the text it was given.
+6. Back to the Questioner: it updates the claims table. Either everything that can be settled is settled, or it asks 1-3 new questions for the biggest gaps and the loop runs again (hard limit of 3 rounds; it also stops if a round found nothing new).
+7. The **Concluder** writes the final report from the Reader's notes only: a verdict for every claim, the reasons, and a "Proofs" list of every source it cited.
+
+You watch all of this live in the browser, stage by stage, over a streaming connection.
 
 ---
 
 ## How it works
 
 ```
-Theory
-  ↓
-1. Planner       → makes questions (and sources for each)
-2. Searcher      → runs the source queries, downloads pages
-3. Reader        → pulls out facts, each with an exact quote
-4. Evidence table (SQLite) → every fact + quote + URL
-5. Quote Checker → is the quote really on that page? If not, delete it
-6. Untangler     → finds facts that disagree, explains why
-7. Planner again → done, or new questions (go back to step 2)
-8. Writer        → final report, only from the evidence table
+Theory (web page)
+  ↓  streamed to the browser as it happens
+1. Questioner  → claims table (supported / contradicted / open) + questions with sources
+2. Retriever   → archive.org, Wikisource, Tavily → download pages → keep matching pieces
+3. Reader      → sorts retrieved text into facts per claim, with source numbers [1], [2]...
+   (back to 1: update the table, new questions for the gaps, max 3 rounds)
+4. Concluder   → final report: verdict per claim + reasons + Proofs list
 ```
 
-**Why an evidence table and not plain text answers:** the model cannot invent a fact if every fact needs a real quote from a real page. It also keeps the loop short, because we pass facts around instead of whole pages.
+**Why a claims table:** it makes "done" measurable. The loop ends when the claim is traced to its origin, every part has a status with reasons, and every disagreement is explained — not when the model merely feels finished. `open` parts do not block the end: if the missing evidence cannot realistically exist (no writing from that period, say), the Questioner says so in `missing` and never asks for it again.
 
-### Evidence table
+**Why the Reader may only use the given text:** the model cannot invent a fact if its notes must come with a source number, and the Concluder is not allowed to cite a number that has no Proof line.
 
-Old texts like the Rigveda have no known author and no exact year. So the table separates the page we actually read (always has a source) from the old text it talks about (may have no author, and its date is itself disputed).
+The loop is wired in [`src/pipeline.py`](src/pipeline.py); each role is its own class under [`src/agents/`](src/agents/) with its prompt next to it. The questioner and concluder run on a bigger Sarvam model, the reader on a cheaper one, all configurable at the top of the pipeline.
+
+### The claims table
+
+The Questioner keeps one table across rounds and updates it, never restarts it:
 
 ```python
-class Fact(BaseModel):
-    claim: str
-    quote: str                         # exact words from the page
-    url: str
-    read_in: str                       # page we read, e.g. "Griffith translation"
-    old_text: str | None = None        # e.g. "Rigveda 10.90"
-    old_text_date: str | None = None   # e.g. "c. 1500-1000 BCE (disputed)"
-    kind: str                          # inscription, literary_text, colonial_record,
-                                       # oral_tradition, modern_scholarship
-    question_id: str
-    copied_from: str | None = None     # many old writers just repeated each other
+class Claim(BaseModel):
+    claim: str     # one smaller claim inside the theory
+    status: str    # supported | contradicted | open
+    why: str       # the evidence behind the status
+    missing: str   # for open parts: the specific evidence that would settle it
 ```
 
-`copied_from` matters: ten writers repeating one older writer are one piece of evidence, not ten.
-
-### When does the loop stop?
-
-The Planner says "ready" only if all three are true:
-
-- The claim is traced back to where it first came from.
-- Every disagreement has an explanation, or a named piece of missing evidence.
-- The answers form one consistent story.
-
-Otherwise it adds 1-3 new questions for the biggest gaps. It never repeats an old question. The code also stops after a fixed number of rounds and a fixed search budget.
+`supported` means different *kinds* of evidence agree (text + archaeology + genetics), not ten writers repeating each other. `open` means the evidence is missing, thin, or only one kind.
 
 ---
 
 ## Finding information for free
 
-This is the main part of the project, so it must not depend on a limited resource. Order of use:
+This is the main part of the project, so it must not depend on a limited resource. Order of use (in [`src/retriever.py`](src/retriever.py)):
 
 1. **archive.org search API** for old books, gazetteers, and reports. Free, no key.
 2. **Wikisource API** for old texts and translations. Free, no key.
-3. **A general search tool** for everything else: Tavily's free tier (about 1,000 credits a month at the time of writing, check their pricing page) or `ddgs` (free, but can be rate-limited).
+3. **Tavily** (free tier) for everything else, as a `site:` search when the source names a website.
 
 Notes:
 
 - Brave's free tier was removed in February 2026, and Google's Custom Search API is closed to new users, so neither is used.
-- Cache every downloaded page **and** every search result by query, so repeat runs cost nothing.
-- Keep a counter that stops the loop before the monthly search limit is reached.
-- Paywalled sites (like JSTOR) return nothing. Skip them.
-- If a source cannot be fetched, mark it "not found" and try the next one. A missing source is **not** evidence for or against the theory.
-- Each page is cut into pieces, the best pieces for the question are picked (BM25), and only those go to the Reader.
+- Everything is cached in `cache/`: downloaded pages, search results, and even "no results" — so a repeat run or a re-run after a crash costs nothing.
+- Dead links (404/410) are remembered, so they are never fetched twice.
+- Paywalled sites (JSTOR, Nature, ScienceDirect, ...) return nothing. The retriever knows the list and searches the open web instead.
+- If a source cannot be fetched, it goes on a `not_found` list. A missing source is **not** evidence for or against the theory, and the Reader says so.
+- Each page is cut into 600-word pieces; the pieces that contain the most different keywords from the question go to the Reader (a piece needs at least 2, so unrelated pages give nothing).
 
 ---
 
@@ -101,8 +87,8 @@ The subject is sensitive, so the tone must be neutral and academic:
 
 - No celebratory language. No claiming any group is superior.
 - One person's actions are never turned into "traits of the whole group".
-- Disputed claims are written as reported claims, with who said it.
-- The agent does not pick a side because a conclusion is wanted. If the evidence does not settle it, the report says so and names what is missing.
+- The Concluder takes a position on each claim by weight of evidence, and when sources disagree it sides with the stronger evidence and says why — it does not present both sides as equal.
+- If a claim truly cannot be decided from the facts, the report says so in one sentence and names the missing evidence.
 
 ---
 
@@ -120,57 +106,53 @@ TAVILY_API_KEY=your_key_here   # optional, for the general search fallback
 
 Run it:
 ```bash
-python src/main.py
+uvicorn main:app --reload
 ```
+
+Then open http://127.0.0.1:8000, type a theory, and watch the stages go by. The same stream is available as an API: `GET /api/stream?theory=...` returns server-sent events, one JSON object per stage (`questioning`, `questions`, `retrieving`, `reading`, `concluding`, `done`).
 
 ### Project structure
 ```
-BharatChronicle/
+Bharat-Chronicle/
+├── main.py               # FastAPI app: /api/stream (SSE) + serves the web page
 ├── src/
-│   ├── main.py           # wires everything together, holds the prompts
-│   ├── planner.py        # Planner (questions + ready/not ready)
-│   ├── searcher.py       # planned: archive.org, Wikisource, general search, cache
-│   ├── reader.py         # planned: pulls facts + quotes out of pages
-│   ├── evidence.py       # planned: SQLite table + quote checker
-│   ├── untangler.py      # planned: explains disagreements
-│   ├── writer.py         # Writer (being changed to use only the evidence table)
-│   ├── fact_checker.py   # version 1 only, replaced by the quote checker
-│   └── utils.py          # shared JSON-parsing helper
+│   ├── pipeline.py       # wires the agents together, holds the loop and the models used
+│   ├── agents/
+│   │   ├── questioner.py # claims table + questions + sources + ready check
+│   │   ├── reader.py     # sorts retrieved text into facts per claim
+│   │   └── concluder.py  # final report with verdicts and a Proofs list
+│   ├── retriever.py      # archive.org / Wikisource / Tavily search + downloads
+│   ├── models.py         # Pydantic models: Source, Claim, Question, Resource...
+│   ├── examples.py       # worked examples shown to each agent (style only)
+│   └── utils.py          # fetch + cache, chunking, keyword picking, retries, JSON repair
+├── static/
+│   └── index.html        # the web page (form, live progress, final report)
+├── cache/                # downloaded pages and search results (created on first run)
 ├── .env
 └── README.md
 ```
 
 ---
 
-## Build plan
-
-- [ ] **Step 1:** one question → search → download page → extract facts with quotes (no loop)
-- [ ] **Step 2:** save facts to SQLite and add the quote checker
-- [ ] **Step 3:** add the Planner loop with a round limit and a cost limit
-- [ ] **Step 4:** add the Untangler (the hard part, test it alone first)
-- [ ] **Step 5:** Writer, then test on 3 theories where experts already know the answer and check if the agent matches
-
----
-
 ## Problems faced while building, and how each was fixed
 
 **1. The model's answers kept getting cut off**
-The API gives the model a small amount of room to answer by default. For a section with real depth, answers came back cut off halfway. Fixed by setting a bigger `max_tokens` on every call.
+The API gives the model a small amount of room to answer by default. For a section with real depth, answers came back cut off halfway. Fixed by setting a big `max_tokens` per role (the reader gets the most) and checking the `finish_reason`, so a nearly empty answer fails loudly instead of silently.
 
-**2. One slow API call was blocking everything else**
-The program waited on one call before doing anything else. Fixed by splitting the work into small independent tasks and running them at the same time with `asyncio`. A semaphore limits how many run at once.
+**2. API calls fail in boring, normal ways**
+Timeouts, network errors, and rate limits all happened mid-run. Fixed with a `with_retry` helper: exponential backoff with jitter, and it only retries the errors that are worth retrying. Retrieval is defensive by design: a dead page is skipped and remembered, not fatal.
 
 **3. The outlines were too shallow**
-The first Planner only thought about recent history. Fixed by rewriting its instructions to cover every period and to name what kind of real evidence should back each part.
+The first planner only thought about recent history. Fixed by rewriting its instructions to cover every period, split the theory into smaller claims, and name what kind of real evidence should back each part.
 
 **4. Reasoning eats into the same token budget as the answer**
-The model's "thinking" uses the same budget as the answer, so it could use everything before writing anything. Fixed by turning reasoning off for simple tasks and by retrying with a growing budget (`[3000, 5000, 8000]`).
+The model's "thinking" uses the same budget as the answer, so it could use everything before writing anything. Fixed by turning reasoning off (`reasoning_effort=None`) for the structured agents and keeping it low only where it helps.
 
 **5. The model stated wrong facts confidently**
-It wrote about the wrong community because similar names blend together in its memory. Version 1 fixed this with a web-search Fact Checker. The new design goes further: every fact needs an exact quote from a real page, and the quote is checked by code.
+It wrote about the wrong community because similar names blend together in its memory. Fixed by design: the Reader may only restate the downloaded text with source numbers, and the Concluder may not cite a number without a Proof line. Nothing in the final report exists that was not retrieved first.
 
-**6. Code written in a notebook had hidden bugs**
-Running cells out of order and copy-paste mistakes hid bugs. Moving to proper `.py` files exposed and fixed them.
+**6. The model returned broken JSON**
+Malformed output used to crash the run. Fixed by extracting the JSON block, repairing it with `json-repair` when needed, validating against Pydantic models, and retrying the call if it still fails. The model's own `id` fields are never trusted; the code assigns them.
 
 **7. The subject matter needed careful, neutral writing**
 See [Writing rules](#writing-rules).
@@ -188,17 +170,21 @@ Web search is usually paid or limited. See [Finding information for free](#findi
 
 ## Known limitations
 
+- There is no quote checker in this version. The Reader is instructed to copy exact words for the important facts and never to change a quoted word, but code does not verify quotes against the pages the way earlier versions planned to. A real quote can still be used to support the wrong claim.
+- The piece picker matches keywords, not meaning. A page that paraphrases without the question's words can be missed.
 - The model cannot browse the internet, so the sources it suggests are leads, not checked facts. Some will be wrong. A source that cannot be found is simply skipped.
 - Scanned old books have messy text, so exact quotes can fail to match.
 - Free search tools can be rate-limited or fail.
 - Tested in depth on only one theory so far.
-- The model can still make mistakes the quote checker does not catch (for example, a real quote used to support the wrong claim). Treat every report as a draft to be checked by a person.
+- Treat every report as a draft to be checked by a person.
 
 ## Disclaimer
 This tool uses AI to write historical content, and AI can make mistakes, including stating things confidently that are not true. Treat every report as a draft to be checked, not a finished source. This project is not meant to favor or offend any community. See [DISCLAIMER.md](DISCLAIMER.md).
 
 ## Possible next steps
 
-- Stop early when the input is not a real historical theory (problem 8).
-- Let the agent search the web itself using Sarvam's tool-call support.
+- Stop early when the input is not a real historical theory (problem 9).
+- Bring back the quote checker: every quoted sentence verified by code against the cached page.
+- Semantic piece picking (embeddings) instead of keyword counting.
 - Export the final report to PDF or a nicely formatted document.
+- Let the agent search the web itself using Sarvam's tool-call support.

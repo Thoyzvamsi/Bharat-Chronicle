@@ -48,7 +48,7 @@ class QuestionerAgent:
 
         last_error = None
         for attempt in range(retries + 1):
-            stream = with_retry(lambda: self.client.chat.completions(
+            stream = with_retry(lambda: self.client.chat.completions_v2(
                 model=self.questioner_model,
                 messages=[
                     {"role": "system", "content": questioner_prompt},
